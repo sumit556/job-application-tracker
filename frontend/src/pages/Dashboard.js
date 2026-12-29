@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { getJobs, saveJobs } from "../utils/storage";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createJob, deleteJob, fetchJobs } from "../api/jobs";
 import JobList from "../components/JobList";
 import JobToolbar from "../components/JobToolbar";
 import StatsOverview from "../components/StatsOverview";
@@ -8,8 +8,25 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import DataControls from "../components/DataControls";
 import Toast from "../components/Toast";
 
+const toJobPayload = (job) => ({
+  company: job.company,
+  title: job.title,
+  status: job.status,
+  appliedDate: job.appliedDate,
+  followUpDate: job.followUpDate || "",
+  location: job.location || "",
+  workMode: job.workMode || "",
+  salary: job.salary || "",
+  jobUrl: job.jobUrl || "",
+  source: job.source || "",
+  tags: job.tags || [],
+  notes: job.notes || "",
+});
+
 function Dashboard() {
   const [jobs, setJobs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [sourceFilter, setSourceFilter] = useState("All");
@@ -20,10 +37,22 @@ function Dashboard() {
   const [lastDeleted, setLastDeleted] = useState(null);
   const [toast, setToast] = useState(null);
 
-  // Load jobs from localStorage once when the page loads
-  useEffect(() => {
-    setJobs(getJobs());
+  const loadJobs = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+
+    try {
+      setJobs(await fetchJobs());
+    } catch (err) {
+      setLoadError(err.message || "Could not load your applications.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadJobs();
+  }, [loadJobs]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -74,7 +103,8 @@ function Dashboard() {
         return (
           a.company.localeCompare(b.company, undefined, {
             sensitivity: "base",
-          }) || a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
+          }) ||
+          a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
         );
       }
 
@@ -110,48 +140,94 @@ function Dashboard() {
     setPendingDelete(job);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!pendingDelete) return;
 
-    const index = jobs.findIndex((job) => job.id === pendingDelete.id);
-    const updated = jobs.filter((job) => job.id !== pendingDelete.id);
-
-    setJobs(updated);
-    saveJobs(updated);
-    setLastDeleted(index >= 0 ? { job: pendingDelete, index } : null);
+    const target = pendingDelete;
+    const index = jobs.findIndex((job) => job.id === target.id);
     setPendingDelete(null);
-    setToast({ message: "Application deleted.", undo: true });
+
+    try {
+      await deleteJob(target.id);
+      setJobs((current) => current.filter((job) => job.id !== target.id));
+      setLastDeleted(index >= 0 ? { job: target, index } : null);
+      setToast({ message: "Application deleted.", undo: true });
+    } catch (err) {
+      setToast({ message: err.message || "Could not delete the application." });
+    }
   };
 
-  const undoDelete = () => {
+  const undoDelete = async () => {
     if (!lastDeleted) return;
 
-    const next = [...jobs];
-    next.splice(Math.min(lastDeleted.index, next.length), 0, lastDeleted.job);
-    setJobs(next);
-    saveJobs(next);
-    setLastDeleted(null);
-    setToast(null);
+    try {
+      const restored = await createJob(toJobPayload(lastDeleted.job));
+      setJobs((current) => {
+        const next = [...current];
+        next.splice(Math.min(lastDeleted.index, next.length), 0, restored);
+        return next;
+      });
+      setLastDeleted(null);
+      setToast(null);
+    } catch (err) {
+      setLastDeleted(null);
+      setToast({ message: err.message || "Could not restore the application." });
+    }
   };
 
-  const confirmImport = () => {
+  const confirmImport = async () => {
     if (!pendingImport) return;
 
-    setJobs(pendingImport);
-    saveJobs(pendingImport);
+    const imported = pendingImport;
     setPendingImport(null);
-    setLastDeleted(null);
-    setToast({
-      message: `Imported ${pendingImport.length} application${
-        pendingImport.length === 1 ? "" : "s"
-      }.`,
-    });
+
+    try {
+      await Promise.all(jobs.map((job) => deleteJob(job.id)));
+
+      const created = [];
+      for (const job of imported) {
+        created.push(await createJob(toJobPayload(job)));
+      }
+
+      setJobs(created);
+      setLastDeleted(null);
+      setToast({
+        message: `Imported ${created.length} application${
+          created.length === 1 ? "" : "s"
+        }.`,
+      });
+    } catch (err) {
+      try {
+        setJobs(await fetchJobs());
+      } catch {
+        // Keep the current list if the refresh also fails.
+      }
+      setToast({
+        message: err.message || "Could not import applications. Please try again.",
+      });
+    }
   };
 
   const dismissToast = () => {
     setToast(null);
     setLastDeleted(null);
   };
+
+  if (loading) {
+    return <p className="page-status">Loading applications...</p>;
+  }
+
+  if (loadError) {
+    return (
+      <div className="empty-state">
+        <h1 className="empty-state__title">Could not load applications.</h1>
+        <p className="empty-state__text">{loadError}</p>
+        <button type="button" className="button button-primary" onClick={loadJobs}>
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div>

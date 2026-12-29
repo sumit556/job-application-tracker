@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { applyTheme, getInitialTheme, saveTheme } from "../utils/theme";
+import { useAuth } from "../context/AuthContext";
 
 function Header() {
   const [theme, setTheme] = useState(getInitialTheme);
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
     applyTheme(theme);
@@ -11,6 +14,11 @@ function Header() {
   }, [theme]);
 
   const nextTheme = theme === "dark" ? "light" : "dark";
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
 
   return (
     <header className="app-header">
@@ -22,6 +30,11 @@ function Header() {
           <span className="brand__text">Job Application Tracker</span>
         </Link>
         <div className="app-header__actions">
+          {user && (
+            <span className="header-user" title={user.email}>
+              {user.name}
+            </span>
+          )}
           <button
             type="button"
             className="button button-secondary button-small"
@@ -30,9 +43,24 @@ function Header() {
           >
             {nextTheme === "dark" ? "Dark mode" : "Light mode"}
           </button>
-          <Link to="/add" className="button button-primary">
-            Add application
-          </Link>
+          {user ? (
+            <>
+              <Link to="/add" className="button button-primary">
+                Add application
+              </Link>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={handleLogout}
+              >
+                Log out
+              </button>
+            </>
+          ) : (
+            <Link to="/login" className="button button-primary">
+              Log in
+            </Link>
+          )}
         </div>
       </div>
     </header>

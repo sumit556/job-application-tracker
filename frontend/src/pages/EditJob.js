@@ -1,49 +1,67 @@
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import JobForm from "../components/JobForm";
-import { buildActivityChanges } from "../utils/activity";
-import { getJobs, saveJobs } from "../utils/storage";
+import { fetchJob, fetchJobs, updateJob as updateJobRequest } from "../api/jobs";
 
 function EditJob() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [job, setJob] = useState(null);
+  const [existingJobs, setExistingJobs] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    const jobs = getJobs();
-    const existingJob = jobs.find((j) => j.id === Number(id));
-    setJob(existingJob || null);
-    setLoaded(true);
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const [single, list] = await Promise.all([fetchJob(id), fetchJobs()]);
+        if (cancelled) return;
+        setJob(single);
+        setExistingJobs(list);
+      } catch (err) {
+        if (cancelled) return;
+        setJob(null);
+        if (err.status !== 404) {
+          setLoadError(err.message || "Could not load this application.");
+        }
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    }
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
-  const updateJob = (updatedJob) => {
-    const jobs = getJobs();
-    const existingJob = jobs.find((j) => j.id === Number(id)) || job;
-    const changes = buildActivityChanges(existingJob, updatedJob);
+  const updateJob = async (updatedJob) => {
+    setError("");
 
-    const nextJobs = jobs.map((j) =>
-      j.id === Number(id)
-        ? {
-            ...updatedJob,
-            id: Number(id),
-            activity: [...(existingJob.activity || []), ...changes],
-          }
-        : j
-    );
-
-    saveJobs(nextJobs);
-    navigate("/");
+    try {
+      await updateJobRequest(job.id, updatedJob);
+      navigate("/");
+    } catch (err) {
+      setError(err.message || "Could not update the application.");
+    }
   };
 
-  if (!loaded) return <p className="page-subtitle">Loading...</p>;
+  if (!loaded) return <p className="page-status">Loading...</p>;
 
   if (!job) {
     return (
       <div className="empty-state">
-        <h1 className="empty-state__title">Job application not found.</h1>
+        <h1 className="empty-state__title">
+          {loadError
+            ? "Could not load this application."
+            : "Job application not found."}
+        </h1>
         <p className="empty-state__text">
-          It may have been deleted, or the link may be incorrect.
+          {loadError || "It may have been deleted, or the link may be incorrect."}
         </p>
         <Link to="/" className="button button-primary">
           Back to dashboard
@@ -63,10 +81,15 @@ function EditJob() {
         </div>
       </div>
       <div className="card">
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
         <JobForm
           onSubmit={updateJob}
           initialData={job}
-          existingJobs={getJobs()}
+          existingJobs={existingJobs}
           currentId={job.id}
         />
       </div>

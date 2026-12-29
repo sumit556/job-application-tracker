@@ -148,6 +148,36 @@ a {
     color 120ms ease, box-shadow 120ms ease;
 }
 
+.auth-card {
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.form-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.page-status {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.header-user {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .button-primary {
   background: var(--primary);
   color: #ffffff;
