@@ -10,8 +10,10 @@ function Login() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const destination = location.state?.from?.pathname || "/";
+
   if (user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={destination} replace />;
   }
 
   const handleChange = (event) => {
@@ -25,7 +27,6 @@ function Login() {
 
     try {
       await login(form);
-      const destination = location.state?.from?.pathname || "/";
       navigate(destination, { replace: true });
     } catch (err) {
       setError(err.message || "Could not log in.");
@@ -86,8 +87,8 @@ function Login() {
           </div>
 
           <div className="form-actions">
-            <Link to="/register" className="text-link">
-              Need an account? Register
+            <Link to="/register" className="button button-danger-solid">
+             Register
             </Link>
             <button
               type="submit"

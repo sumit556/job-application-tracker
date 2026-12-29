@@ -1,251 +1,295 @@
 # Job Application Tracker
 
-A tiny React app I built to keep track of the roles I’ve applied to. Add a role, paste the posting link, note the salary, where it’s located, whether it’s on‑site or remote, and any extra notes. The app saves everything in your browser’s `localStorage` – no account, no backend, no database needed. It also has a light/dark toggle and can back up your data as JSON (or a simple CSV if you just want the core fields).
+I built this to keep track of job applications in one place instead of spreading them across spreadsheets and bookmarks. It started as a browser-only React app that saved everything to `localStorage`, then grew into a full-stack project after I added accounts and a real database.
 
-## Problem
+The repo has two parts: `frontend/` (React 19) and `backend/` (Laravel 13 + PostgreSQL). Each user only sees their own applications.
 
-Job searching is usually a juggling act – spreadsheets, bookmarks, sticky notes, the works. This project is my attempt at a focused, client‑only tracker that answers one quick question: **which companies have I applied to, and where does each application stand?**
+| Login | Dashboard | Add application |
+| :---: | :---: | :---: |
+| ![Login](docs/screenshots/login.png) | ![Dashboard](docs/screenshots/dashboard.png) | ![Add application](docs/screenshots/add-job.png) |
 
-It is intentionally a single‑page app: open it, add applications, and the data stays in your browser.
+## What it does
 
-## Features
+- Email/password accounts using Laravel Sanctum tokens. The session is restored on refresh through `/api/me`, and logout revokes the token.
+- Every application belongs to a user. Trying to read or change another user's record returns `404`.
+- Add, edit and delete applications, with a confirmation dialog before deleting.
+- Track company, title, status (`Applied`, `Interview`, `Offer`, `Rejected`), applied date, optional follow-up date, location, work mode, salary, posting URL, source, tags and notes.
+- Search by company or title, filter by status/source/tag, and sort by date or company. This runs in the browser over the loaded list.
+- Overview cards with status counts, response rate, offer rate, in-progress count and a small status bar.
+- Follow-up reminders for overdue and upcoming dates, plus optional browser notifications while the page is open.
+- Activity timeline for each application (status changes and notes edits), written on the backend.
+- Duplicate warning when the same company and title already exist in your list.
+- JSON export/import. Import checks the file first and asks before replacing existing data.
+- Delete shows a toast with Undo.
+- Light/dark theme saved in `localStorage`.
+- Posting links only open for `http`/`https` URLs.
+- Protected routes for `/`, `/add` and `/edit/:id`; after logging in you go back to the page you originally asked for.
 
-Implemented:
-
-- Add a job application with company, title, status, applied date, optional follow‑up date, location, work mode, salary, job posting URL, source, tags, and notes.
-- Edit an existing application (the form is pre‑filled).
-- Delete an application with a confirmation dialog and an undo toast.
-- Track status with four values: `Applied`, `Interview`, `Offer`, `Rejected`.
-- Search by company or role, filter by status, source, or tag, and sort by date or company.
-- Overview with per‑status counts, response rate, offer rate, in‑progress count, and a status distribution bar.
-- Follow‑up reminders for overdue and upcoming dates, plus optional browser notifications.
-- Color‑coded status badges and tag chips in the application list.
-- Safe external “View posting” links (only `http`/`https` URLs are rendered).
-- Expandable notes and an activity timeline that logs status changes and note updates with timestamps.
-- Export the full application list to a JSON backup (includes activity) or a CSV file (core fields only).
-- Import JSON or CSV with validation and a confirmation before replacing current data.
-- Light/dark theme toggle persisted in `localStorage`.
-- Responsive layout with a shared header on every page.
-- Empty states for no applications and no filter matches.
-- Not‑found message for an invalid `/edit/:id` URL.
-- Client‑side routing with React Router.
-
-Not implemented (see [Tradeoffs](#tradeoffs-and-limitations)):
-
-- Authentication or multi‑user support.
-- Backend API or database.
-- File uploads or attachments.
-- Historical trend charts (the overview only reflects current data).
-- Merging imported data with existing applications.
-
-## Screenshots
-No screenshots are committed to the repository yet. Add images under `docs/screenshots/` and replace this section with a table such as:
-
-| Dashboard | Add application |
-| :---: | :---: |
-| ![dashboard](docs/screenshots/dashboard.png) | ![add-job](docs/screenshots/add-job.png) |
+Not in the app right now: CSV import/export, server-side bulk import/export endpoints, password reset, email verification, account settings, trend charts, attachments and shared workspaces.
 
 ## Tech stack
 
-- **React 19** with function components and hooks (`useState`, `useEffect`, `useMemo`).
-- **React Router DOM 7** for client‑side routing.
-- **Create React App** (`react-scripts 5`) for development and production builds.
-- **Jest + React Testing Library** for tests.
-- **Plain CSS with custom properties** for styling and a persisted light/dark theme (single `src/App.css`).
-- **Browser `localStorage`** for persistence.
+Frontend: React 19, React Router 7, Create React App 5 (`react-scripts`), plain CSS with custom properties in `src/App.css`, and Context API (`AuthContext`) for auth state. Tests use Jest and React Testing Library. Only the auth token (`job-application-tracker-token`) and theme preference are kept in `localStorage`; applications come from the API.
 
-No backend, database, API, state‑management library, or charting library is used.
+Backend: PHP 8.3+ (8.4 locally), Laravel 13, Laravel Sanctum 4, PostgreSQL (18 locally), PHPUnit 12 and Laravel Pint.
 
-## Architecture
-
-The app is a client‑side SPA. `src/index.js` mounts `App`, which owns the router. Each route is a page, and pages compose the shared form/list components. Storage and theme access are isolated in small utility modules.
+## How it works
 
 ```text
-src/index.js
-  -> App.js (BrowserRouter)
-       -> Header (app shell, theme toggle, visible on every route)
-       -> /          Dashboard
-       -> /add       AddJob
-       -> /edit/:id  EditJob
+Browser (React SPA, http://localhost:3000)
+  -> AuthContext (user + loading; restores session via GET /api/me)
+  -> ProtectedRoute (redirects unauthenticated users to /login)
+  -> Pages:
+       /          Dashboard   -> stats, reminders, filters, list, delete/undo, JSON export/import
+       /add       AddJob      -> JobForm -> POST /api/jobs
+       /edit/:id  EditJob     -> JobForm -> GET /api/jobs/{id}, PUT /api/jobs/{id}
+       /login     Login       -> POST /api/login
+       /register  Register    -> POST /api/register
+  -> src/api/client.js (base URL, Bearer token, JSON parsing, error handling)
+  -> src/api/auth.js, src/api/jobs.js
 
-Dashboard -> StatsOverview
-          -> FollowUpReminders
-          -> JobToolbar -> JobList -> StatusBadge
-          -> DataControls (JSON/CSV export/import)
-          -> ConfirmDialog / Toast
-AddJob    -> JobForm -> saveJobs()
-EditJob   -> JobForm -> saveJobs()
-
-All pages read/write through src/utils/storage.js
-  -> localStorage key: "job-application-tracker"
-  -> legacy records without new fields are normalized on read
-Header reads/writes src/utils/theme.js
-  -> localStorage key: "job-application-tracker-theme"
+HTTP/JSON with Authorization: Bearer <token>
+  -> Laravel routes/api.php (throttle middleware on auth routes, auth:sanctum on protected routes)
+  -> Controllers: Api\AuthController, Api\JobController
+  -> Form Requests: RegisterRequest, LoginRequest, JobRequest (Store/Update)
+  -> Models: User (HasApiTokens), Job (table: job_applications), JobActivity
+  -> API Resources: UserResource, JobResource, JobActivityResource
+  -> PostgreSQL database: job_tracker
+       users, job_applications, job_activities, personal_access_tokens, ...
 ```
 
-### Routes
+### Auth flow
 
-| Route | Page | Purpose |
-| --- | --- | --- |
-| `/` | `Dashboard` | Stats, reminders, search/filter/sort, list, delete flow, and JSON/CSV import/export |
-| `/add` | `AddJob` | Renders an empty form and appends a new application |
-| `/edit/:id` | `EditJob` | Loads an application by id and updates it |
+1. `POST /api/register` or `POST /api/login` returns `{ user, token }`. The client stores the token in `localStorage` under `job-application-tracker-token`.
+2. Protected requests send `Authorization: Bearer <token>`.
+3. On refresh, `AuthContext` calls `GET /api/me` if a token exists. A `401` clears the token, and the `loading` state avoids a redirect flicker while the check is running.
+4. `POST /api/logout` deletes the current token on the server. The client still clears the local token in a `finally` block even if that request fails.
+5. The React route guard is only for UX. Actual authorization is enforced by `auth:sanctum` and owner-scoped queries in Laravel.
 
-### Data model
+### API notes
 
-```js
+- JSON uses camelCase (`appliedDate`, `followUpDate`, `workMode`, `jobUrl`, `activity`), while PostgreSQL columns are snake_case (`applied_date`, etc.). Mapping happens in `JobRequest::jobAttributes()` on input and `JobResource` on output.
+- Single resources are wrapped in `{ "data": ... }` by Laravel API Resources; the frontend API layer unwraps `.data`.
+- Validation errors return `422` with `{ message, errors }`. The client turns that into an `Error` with `message`, `status` and `errors`.
+- Tags are trimmed, de-duplicated case-insensitively, and stored as `jsonb`.
+
+### API routes
+
+| Method | Endpoint | Auth | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/api/register` | Public (throttled: 6/min per IP) | Create account; returns `{ user, token }` (201) |
+| `POST` | `/api/login` | Public (throttled: 6/min per IP) | Login; returns `{ user, token }` (401 on bad credentials) |
+| `POST` | `/api/logout` | Bearer | Delete current token (204) |
+| `GET` | `/api/me` | Bearer | Current user `{ user }` |
+| `GET` | `/api/jobs` | Bearer | List the user's applications with activity (applied date desc) |
+| `POST` | `/api/jobs` | Bearer | Create an application; logs the first activity (201) |
+| `GET` | `/api/jobs/{id}` | Bearer | Show one owned application (404 otherwise) |
+| `PUT` / `PATCH` | `/api/jobs/{id}` | Bearer | Update application; logs status/notes changes |
+| `DELETE` | `/api/jobs/{id}` | Bearer | Delete application and its activity (204) |
+
+`register` requires `name`, a unique `email`, and `password` (min 8 characters, confirmed via `password_confirmation`). `login` requires `email` and `password`.
+
+Example application payload:
+
+```json
 {
-  id: number,
-  company: string,
-  title: string,
-  status: "Applied" | "Interview" | "Offer" | "Rejected",
-  appliedDate: "YYYY-MM-DD",
-  followUpDate: "YYYY-MM-DD" | "",
-  location: string,
-  workMode: "On-site" | "Hybrid" | "Remote" | "",
-  salary: string,
-  jobUrl: string,
-  source: string,
-  tags: string[],
-  activity: [
-    {
-      id: string | number,
-      at: "ISO timestamp",
-      message: string
-    }
-  ]
+  "company": "Acme",
+  "title": "Frontend Developer",
+  "status": "Applied",
+  "appliedDate": "2026-12-29",
+  "followUpDate": "2027-01-05",
+  "location": "Kathmandu",
+  "workMode": "Remote",
+  "salary": "$5,000",
+  "jobUrl": "https://example.com/jobs/1",
+  "source": "LinkedIn",
+  "tags": ["React", "Remote"],
+  "notes": "Referred by Sam."
 }
 ```
 
-`id` is generated with `Date.now()` when an application is created. The full array is serialized as JSON under the `job-application-tracker` key in `localStorage`; the selected theme is stored separately under `job-application-tracker-theme`.
+- Required: `company`, `title`, `appliedDate` (`YYYY-MM-DD`).
+- `status` is one of `Applied`, `Interview`, `Offer`, `Rejected` (defaults to `Applied`).
+- `workMode` is `On-site`, `Hybrid`, `Remote`, or empty.
+- `jobUrl` must be an `http`/`https` URL, or empty.
+- `followUpDate` is `YYYY-MM-DD` or empty/null.
 
-Records created before the new fields were added are migrated on read: `appliedDate` is derived from the id timestamp (or today’s date when that isn’t usable), and `followUpDate` defaults to empty. Unknown statuses fall back to `Applied`, invalid dates normalize to empty strings, and the newer text fields (`location`, `salary`, `jobUrl`, `source`, `notes`) plus `workMode`, `tags`, and `activity` default to empty values. Migrated records are written back the next time the list is saved.
+### Database
 
-JSON and CSV backups are validated with the same normalization logic before they are accepted. Importing a backup replaces the current list after confirmation; it does **not** merge records. CSV includes the core application fields but **does not** include the activity timeline, so JSON is the complete backup format.
+`users`: id, name, email (unique), password (hashed), timestamps.
 
-### Project structure
+`job_applications` (the `Job` model overrides the table name because Laravel's queue migration already uses `jobs`):
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | bigserial PK | |
+| `user_id` | FK -> `users.id` | cascade delete |
+| `company`, `title` | varchar | required |
+| `status` | varchar(20) | default `Applied` |
+| `applied_date` | date | required |
+| `follow_up_date` | date nullable | |
+| `location`, `salary`, `source` | varchar nullable | |
+| `work_mode` | varchar(20) nullable | |
+| `job_url` | text nullable | |
+| `tags` | jsonb | default `[]` |
+| `notes` | text nullable | |
+| `created_at`, `updated_at` | timestamps | |
+
+Indexes on `(user_id, status)` and `(user_id, company)`.
+
+`job_activities`: id, `job_id` FK -> `job_applications.id` (cascade delete), `message`, timestamps. `created_at` is exposed as `at` in the API.
+
+`personal_access_tokens`: Sanctum tokens, hashed and tied to a user.
+
+## Project layout
 
 ```text
-public/
-  favicon.svg
-  index.html
-  manifest.json
-src/
-  App.css                # Design tokens and all component styles
-  App.js                 # Router, header, and route definitions
-  App.test.js            # Integration tests
-  constants.js           # Statuses, work modes, source/tag suggestions
-  components/
-    ConfirmDialog.js     # Reusable confirmation dialog (delete/import)
-    DataControls.js      # JSON/CSV export/import controls
-    FollowUpReminders.js # Overdue and upcoming follow-up reminders
-    Header.js            # App shell header, theme toggle, add link
-    JobForm.js           # Shared create/edit form and duplicate warning
-    JobList.js           # Cards, tags, activity, links, delete request
-    JobToolbar.js        # Search, filter, and sort controls
-    StatsOverview.js     # Status counts and rates
-    StatusBadge.js       # Color‑coded status pill
-    Toast.js             # Notification with optional undo action
-  pages/
-    Dashboard.js         # Stats, reminders, filtering, list, and data flows
-    AddJob.js            # Create page
-    EditJob.js           # Edit page
-  utils/
-    activity.js          # Timeline entries for status and note changes
-    csv.js               # CSV serialization and parsing
-    csv.test.js          # CSV roundtrip tests
-    dates.js             # Date formatting and reminder helpers
-    storage.js           # localStorage read/write, migration, normalization
-    theme.js             # Theme read, apply, and persist helpers
-  index.js               # React entry point
-  setupTests.js          # Testing Library and polyfills
+frontend/
+  src/
+    api/          client.js, auth.js, jobs.js
+    components/   Header, JobForm, JobList, JobToolbar, StatsOverview,
+                  FollowUpReminders, DataControls, ConfirmDialog, Toast,
+                  ProtectedRoute, StatusBadge
+    context/      AuthContext.js
+    pages/        Dashboard, AddJob, EditJob, Login, Register
+    utils/        dates.js, storage.js, theme.js
+    App.js, App.css, index.js, App.test.js, setupTests.js
+  public/
+  .env.example
+
+backend/
+  app/
+    Http/Controllers/Api/   AuthController.php, JobController.php
+    Http/Requests/          JobRequest, StoreJobRequest, UpdateJobRequest,
+                            LoginRequest, RegisterRequest
+    Http/Resources/         UserResource, JobResource, JobActivityResource
+    Models/                 User, Job, JobActivity
+  database/migrations/      users, cache, queue, tokens, job_applications, job_activities
+  database/factories/       UserFactory.php
+  routes/api.php            API routes; register/login have throttle middleware
+  config/cors.php           allowed origin from FRONTEND_URL
+  tests/Feature/            AuthTest.php, JobTest.php
+  .env.example
+
+docs/screenshots/
+README.md
 ```
 
-### Getting started
+`Job` maps to `job_applications` because Laravel's default queue migration already creates a `jobs` table. `utils/storage.js` is still around only for `normalizeJobs()` during JSON import; applications themselves are not stored in the browser anymore.
 
-#### Prerequisites
+## Running it locally
 
-- Node.js 20 or newer (required by React Router 7).
-- npm.
+You'll need PHP 8.3+ with `pdo_pgsql` and `pgsql`, Composer 2, PostgreSQL running locally, and Node.js 20+ with npm (required by React Router 7). The commands below use PowerShell, so adjust them slightly for bash if needed.
 
-#### Install and run
+### 1. Database
 
-```bash
+```powershell
+psql -U postgres -h 127.0.0.1 -c "CREATE DATABASE job_tracker;"
+```
+
+### 2. Backend
+
+```powershell
+cd backend
+composer install
+copy .env.example .env
+php artisan key:generate
+```
+
+Set your local database details in `backend/.env`. The example file already has the PostgreSQL block:
+
+```dotenv
+APP_URL=http://localhost:8000
+FRONTEND_URL=http://localhost:3000
+
+DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_DATABASE=job_tracker
+DB_USERNAME=postgres
+DB_PASSWORD=your_postgres_password
+```
+
+Then create the tables and start the API:
+
+```powershell
+php artisan migrate
+php artisan serve
+```
+
+The API runs at `http://localhost:8000/api`. CORS only allows the origin in `FRONTEND_URL`, which defaults to `http://localhost:3000`.
+
+### 3. Frontend
+
+In a second terminal:
+
+```powershell
+cd frontend
 npm install
+copy .env.example .env
 npm start
-# or: npm run dev
 ```
 
-The app runs at [http://localhost:3000](http://localhost:3000).
+`frontend/.env` just contains:
 
-#### Test
+```dotenv
+REACT_APP_API_URL=http://localhost:8000/api
+```
 
-```bash
+Open `http://localhost:3000`. `npm run dev` also works as an alias for `npm start`, and `npm run build` creates the production build in `frontend/build/`.
+
+Both `.env` files are gitignored. For deployment, point `REACT_APP_API_URL` at the hosted API, and set `APP_URL`, `FRONTEND_URL` and the `DB_*` variables on the backend.
+
+## Tests
+
+Backend:
+
+```powershell
+cd backend
+php artisan test --compact
+vendor\bin\pint --test
+```
+
+`php artisan test` currently runs 17 tests: 16 feature tests in `tests/Feature/AuthTest.php` and `JobTest.php`, plus Laravel's default unit test. They cover registration/login/logout, rate limiting on auth routes (`429` after 6 tries), validation, CRUD, per-user isolation (`404` for another user's job), activity logging and cascade deletes. Tests use in-memory SQLite from `phpunit.xml`; local and production use PostgreSQL. Pint checks code style.
+
+Frontend:
+
+```powershell
+cd frontend
 npm test -- --watchAll=false
-```
-
-#### Production build
-
-```bash
 npm run build
 ```
 
-The static build is written to `build/`.
+`src/App.test.js` has 14 Jest/React Testing Library tests. They render the app inside `AuthProvider` and mock `api/auth` and `api/jobs`. Coverage includes login/register/logout and expired sessions, protected-route redirects (including returning to the original page after login), list/search, create/edit/delete with Undo, JSON import (valid and invalid), and the load-error retry state. The production build compiles with no ESLint warnings.
 
-### Live demo
+## Security and trade-offs
 
-There is a live deployment at https://sumit-job-tracker.vercel.app
+- Passwords go through Laravel's `hashed` cast and are never returned by `UserResource`. Sanctum tokens are stored hashed in `personal_access_tokens`, and logout deletes the current token.
+- Login and registration are limited to 6 requests per minute per IP, with separate buckets for each endpoint. Over the limit returns `429` with `Retry-After` and `X-RateLimit-*` headers. If you put this behind a reverse proxy or load balancer, configure trusted proxies so Laravel sees the real client IP.
+- Job queries go through `$request->user()->jobs()`, so ownership is enforced in the query itself. Validation runs in Form Requests, and `jobUrl` only accepts `http`/`https`.
+- CORS is restricted to `FRONTEND_URL`. `supports_credentials` is false because auth uses Bearer tokens, not cookies.
+- Tokens live in `localStorage`, which JavaScript can read, so XSS could expose them. `httpOnly` cookies would be safer against XSS but need CSRF protection and same-site setup. I kept Bearer tokens to keep the SPA/API split simple.
+- JSON import deletes the current applications and creates the imported ones one request at a time, so it isn't atomic. If one request fails, the dashboard reloads from the server and shows an error. Imported jobs also get fresh activity entries, and Undo after delete creates a new row with a new id and timeline. Proper fixes would be a transactional bulk endpoint and soft deletes with a restore endpoint.
+- CSV isn't supported, only JSON.
+- Filtering, sorting and stats run client-side, which is fine for a personal list but would need pagination/server-side filtering at larger sizes.
+- Follow-up reminders only work while the dashboard is open. There's no background scheduler or email reminder yet.
+- Old applications saved by the first localStorage-only version under `job-application-tracker` aren't migrated automatically. That would need a one-time import helper.
+- Activity tracking only covers status and notes changes. Salary is free text, IDs are auto-incrementing, and notifications/reminders are browser-only.
+- Password reset, email verification, auth CAPTCHA/account lockout, CI/CD, E2E tests and production deployment config aren't set up yet.
+- Create React App is deprecated. The app still runs on `react-scripts 5`; if I rebuild it I'd move to Vite + TypeScript.
 
-### Testing
+## Next steps
 
-`src/App.test.js` contains **sixteen** integration tests that render the real app and exercise it through the UI:
-
-1. Empty state with no applications
-2. Adding an application and returning to the dashboard
-3. Editing an existing application
-4. Searching and filtering by status
-5. Sorting by date and company
-6. Status counts and response/offer rates
-7. Migrating legacy records and showing overdue follow‑ups
-8. Delete confirmation, cancellation, and undo
-9. Persisting applications in `localStorage` across a remount
-10. Invalid application id on the edit route
-11. Saving additional details and rendering a safe posting link
-12. Importing a JSON backup after confirmation
-13. Toggling and persisting the theme
-14. Logging status and note changes in the activity timeline
-15. Filtering by source and tag
-16. Warning when a company and title already exist
-
-`src/utils/csv.js` adds two unit tests for CSV quoting, escaping, header normalization, and roundtrip parsing.
-
-Because this project uses Create React App's Jest 27 with React Router 7, the test setup includes two compatibility shims:
-
-- `package.json` maps `react-router-dom`, `react-router`, and `react-router/dom` to their CommonJS builds via Jest `moduleNameMapper`.
-- `src/setupTests.js` polyfills `TextEncoder` and `TextDecoder`, which React Router 7 expects and the Jest jsdom environment does not provide.
-
-## Tradeoffs and limitations
-
-- **Limited data model.** Company, title, status, two dates, location, work mode, salary, a posting URL, source, tags, notes, and activity entries are stored. There are no attachments or file uploads, and salary is free text rather than a normalized number.
-- **Import replaces data.** JSON and CSV imports validate and normalize records, but they replace the whole list instead of merging, and imported ids are regenerated when missing or duplicated. CSV also omits the activity timeline; use JSON for a complete backup.
-- **Activity tracking is local and manual.** Timeline entries are generated only when status or notes change in this app; edits made directly in `localStorage` or older records have no history.
-- **Current‑state analytics only.** The overview has counts and rates, but no historical trends or charting library.
-- **Best‑effort date migration.** Legacy records get an applied date derived from their id timestamp, which may not be the real application date.
-- **Reminders are in‑page.** Browser notifications require permission and only run while the page is open; there is no background scheduling.
-- **Simple identifiers.** `Date.now()` is adequate for a single‑user demo but is not a robust ID strategy.
-- **Styling is a single hand‑written CSS file.** It has custom properties and a light/dark theme, but no design system or component library.
-
-## What I’d do next
-
-- Add a backend API and database, then scope applications to authenticated users.
-- Add a kanban board with drag‑and‑drop status changes.
-- Support file attachments and resume versions.
-- Add historical charts and trend analysis.
-- Migrate to TypeScript and Vite, with Vitest for tests.
-- Add end‑to‑end tests and a CI workflow that runs lint, tests, and the production build.
-- Support merging imports and additional backup formats.
-- Move reminders to a service worker or scheduled job for background notifications.
-- Implement manual activity‑timeline entries (e.g., “met at a coffee chat”).
+- Move the frontend to Vite + TypeScript (with Vitest/RTL) and drop CRA.
+- Add transactional JSON import and server-side export endpoints, plus optional CSV support.
+- Add soft deletes and a restore endpoint so Undo preserves the original row.
+- Add a one-time import for legacy `localStorage` applications after login.
+- Add password reset, email verification, and stronger abuse protection (CAPTCHA/account lockout).
+- Define typed API contracts (OpenAPI or shared types) and add Playwright E2E tests.
+- Deploy the frontend on Vercel with SPA rewrites, and the API + managed PostgreSQL on Render/Railway/Fly/VPS. Add GitHub Actions for Pint, backend tests, frontend tests and build.
+- Add pagination/server-side filtering and trend charts as the data grows.
+- Move reminders to queued background jobs with email notifications.
 
 ---
-Made with ❤️ by Sumit Nyaichyai.
+
+Built by Sumit Nyaichyai.

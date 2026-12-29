@@ -153,6 +153,11 @@ a {
   margin: 0 auto;
 }
 
+.auth-page .page-heading {
+  justify-content: center;
+  text-align: center;
+}
+
 .form-error {
   margin: 0;
   padding: 10px 12px;

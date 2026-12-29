@@ -96,4 +96,33 @@ class AuthTest extends TestCase
         $this->getJson('/api/jobs')->assertUnauthorized();
         $this->postJson('/api/jobs', [])->assertUnauthorized();
     }
+
+    public function test_login_requests_are_rate_limited(): void
+    {
+        User::factory()->create([
+            'email' => 'sumit@example.com',
+            'password' => 'password123',
+        ]);
+
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $this->postJson('/api/login', [
+                'email' => 'sumit@example.com',
+                'password' => 'wrong-password',
+            ])->assertUnauthorized();
+        }
+
+        $this->postJson('/api/login', [
+            'email' => 'sumit@example.com',
+            'password' => 'wrong-password',
+        ])->assertStatus(429);
+    }
+
+    public function test_registration_requests_are_rate_limited(): void
+    {
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $this->postJson('/api/register', [])->assertUnprocessable();
+        }
+
+        $this->postJson('/api/register', [])->assertStatus(429);
+    }
 }
