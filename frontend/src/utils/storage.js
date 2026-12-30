@@ -1,7 +1,6 @@
 import { STATUSES, WORK_MODES } from "../constants";
 import { todayISO, toISODate } from "./dates";
 
-const KEY = "job-application-tracker";
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const asString = (value) => (typeof value === "string" ? value : "");
@@ -82,16 +81,3 @@ const migrateJob = (job) => {
 
 export const normalizeJobs = (jobs) =>
   jobs.map(migrateJob).filter(Boolean);
-
-export const getJobs = () => {
-  try {
-    const stored = JSON.parse(localStorage.getItem(KEY));
-    return Array.isArray(stored) ? normalizeJobs(stored) : [];
-  } catch {
-    return [];
-  }
-};
-
-export const saveJobs = (jobs) => {
-  localStorage.setItem(KEY, JSON.stringify(normalizeJobs(jobs)));
-};

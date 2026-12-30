@@ -4,6 +4,14 @@ I built this to keep track of job applications in one place instead of spreading
 
 The repo has two parts: `frontend/` (React 19) and `backend/` (Laravel 13 + PostgreSQL). Each user only sees their own applications.
 
+## Live demo
+
+- **App:** [job-application-tracker-2yl5.onrender.com](https://job-application-tracker-2yl5.onrender.com)
+- **API:** [job-application-tracker-api-9re6.onrender.com/api](https://job-application-tracker-api-9re6.onrender.com/api)
+- **API health:** [job-application-tracker-api-9re6.onrender.com/up](https://job-application-tracker-api-9re6.onrender.com/up)
+
+The backend runs on Render's free tier, so the first request after a period of inactivity can take 30–60 seconds while the service wakes up.
+
 | Login | Dashboard | Add application |
 | :---: | :---: | :---: |
 | ![Login](docs/screenshots/login.png) | ![Dashboard](docs/screenshots/dashboard.png) | ![Add application](docs/screenshots/add-job.png) |
@@ -16,7 +24,7 @@ The repo has two parts: `frontend/` (React 19) and `backend/` (Laravel 13 + Post
 - Track company, title, status (`Applied`, `Interview`, `Offer`, `Rejected`), applied date, optional follow-up date, location, work mode, salary, posting URL, source, tags and notes.
 - Search by company or title, filter by status/source/tag, and sort by date or company. This runs in the browser over the loaded list.
 - Overview cards with status counts, response rate, offer rate, in-progress count and a small status bar.
-- Follow-up reminders for overdue and upcoming dates, plus optional browser notifications while the page is open.
+- Follow-up reminders for overdue, due-today, and upcoming (next 7 days) dates, plus an optional browser notification for due follow-ups when reminders are enabled.
 - Activity timeline for each application (status changes and notes edits), written on the backend.
 - Duplicate warning when the same company and title already exist in your list.
 - JSON export/import. Import checks the file first and asks before replacing existing data.
@@ -32,6 +40,8 @@ Not in the app right now: CSV import/export, server-side bulk import/export endp
 Frontend: React 19, React Router 7, Create React App 5 (`react-scripts`), plain CSS with custom properties in `src/App.css`, and Context API (`AuthContext`) for auth state. Tests use Jest and React Testing Library. Only the auth token (`job-application-tracker-token`) and theme preference are kept in `localStorage`; applications come from the API.
 
 Backend: PHP 8.3+ (8.4 locally), Laravel 13, Laravel Sanctum 4, PostgreSQL (18 locally), PHPUnit 12 and Laravel Pint.
+
+Deployment: Render Static Site for the frontend, Render Docker Web Service for the API, and Neon PostgreSQL for the production database.
 
 ## How it works
 
@@ -54,7 +64,7 @@ HTTP/JSON with Authorization: Bearer <token>
   -> Form Requests: RegisterRequest, LoginRequest, JobRequest (Store/Update)
   -> Models: User (HasApiTokens), Job (table: job_applications), JobActivity
   -> API Resources: UserResource, JobResource, JobActivityResource
-  -> PostgreSQL database: job_tracker
+  -> PostgreSQL database (job_tracker locally; Neon in production)
        users, job_applications, job_activities, personal_access_tokens, ...
 ```
 
@@ -116,7 +126,7 @@ Example application payload:
 
 ### Database
 
-`users`: id, name, email (unique), password (hashed), timestamps.
+`users`: id, name, email (unique), password (hashed), `email_verified_at`, `remember_token`, timestamps. Laravel's default `password_reset_tokens` and `sessions` tables are also present but unused; API auth uses Sanctum tokens.
 
 `job_applications` (the `Job` model overrides the table name because Laravel's queue migration already uses `jobs`):
 
@@ -153,11 +163,14 @@ frontend/
     context/      AuthContext.js
     pages/        Dashboard, AddJob, EditJob, Login, Register
     utils/        dates.js, storage.js, theme.js
+    constants.js  Statuses, work modes, source and tag suggestions
     App.js, App.css, index.js, App.test.js, setupTests.js
   public/
   .env.example
 
 backend/
+  Dockerfile                Render Docker deployment
+  .dockerignore             Docker build exclusions
   app/
     Http/Controllers/Api/   AuthController.php, JobController.php
     Http/Requests/          JobRequest, StoreJobRequest, UpdateJobRequest,
@@ -175,7 +188,7 @@ docs/screenshots/
 README.md
 ```
 
-`Job` maps to `job_applications` because Laravel's default queue migration already creates a `jobs` table. `utils/storage.js` is still around only for `normalizeJobs()` during JSON import; applications themselves are not stored in the browser anymore.
+`Job` maps to `job_applications` because Laravel's default queue migration already creates a `jobs` table. `utils/storage.js` is only used for `normalizeJobs()` during JSON import; applications themselves are not stored in the browser anymore. The default queue `jobs` table exists but isn't used because queueing and background reminders aren't implemented.
 
 ## Running it locally
 
@@ -238,7 +251,45 @@ REACT_APP_API_URL=http://localhost:8000/api
 
 Open `http://localhost:3000`. `npm run dev` also works as an alias for `npm start`, and `npm run build` creates the production build in `frontend/build/`.
 
-Both `.env` files are gitignored. For deployment, point `REACT_APP_API_URL` at the hosted API, and set `APP_URL`, `FRONTEND_URL` and the `DB_*` variables on the backend.
+Both `.env` files are gitignored. See [Deployment](#deployment) for the hosted setup.
+
+## Deployment
+
+- **Frontend:** Render Static Site from `frontend/` (`npm ci && npm run build`, publish `build`, rewrite `/*` → `/index.html`).
+- **Backend:** Render Docker Web Service using `backend/Dockerfile`.
+- **Database:** Neon PostgreSQL.
+
+Set these environment variables in the Render dashboard; never commit real `.env` values:
+
+| Service | Variable | Value |
+| --- | --- | --- |
+| Frontend | `REACT_APP_API_URL` | `https://job-application-tracker-api-9re6.onrender.com/api` |
+| Frontend | `NODE_VERSION` | `20` |
+| Backend | `APP_ENV` | `production` |
+| Backend | `APP_DEBUG` | `false` |
+| Backend | `APP_KEY` | Generated with `php artisan key:generate --show` |
+| Backend | `APP_URL` | `https://job-application-tracker-api-9re6.onrender.com` |
+| Backend | `FRONTEND_URL` | `https://job-application-tracker-2yl5.onrender.com` |
+| Backend | `LOG_CHANNEL` | `stderr` |
+| Backend | `LOG_LEVEL` | `info` |
+| Backend | `DB_CONNECTION` | `pgsql` |
+| Backend | `DB_URL` | Neon PostgreSQL connection string with `sslmode=require` |
+| Backend | `DB_SSLMODE` | `require` |
+| Backend | `SESSION_DRIVER` | `cookie` |
+| Backend | `CACHE_STORE` | `database` |
+| Backend | `QUEUE_CONNECTION` | `sync` |
+
+The backend container runs pending migrations before serving on Render's `PORT`. CORS allows only the configured `FRONTEND_URL`, and API auth uses Bearer tokens rather than cookies. Because Create React App embeds `REACT_APP_*` variables at build time, redeploy the static site after changing `REACT_APP_API_URL`.
+
+### Where data is stored
+
+- **Neon PostgreSQL:** persistent production data in `users`, `job_applications`, `job_activities`, `personal_access_tokens`, and Laravel support tables. Redeploying or restarting the Render backend does not erase this data.
+- **Render backend:** runs the Docker container with `DB_URL` pointing to Neon. Its container filesystem is temporary and does not hold persistent application data; configuration and secrets live in Render environment variables.
+- **Browser `localStorage`:** only the login token (`job-application-tracker-token`) and theme preference (`job-application-tracker-theme`). Clearing browser storage removes the local login and resets the theme, but the account and jobs remain in Neon.
+- **Render Static Site:** serves only the compiled React build and stores no user data.
+- **JSON export/import:** export downloads a file to the user's computer; import sends those records through the API and replaces the signed-in user's applications in Neon.
+
+Local development uses the separate local `job_tracker` PostgreSQL database, so local data is not shared with the hosted app.
 
 ## Tests
 
@@ -274,8 +325,8 @@ npm run build
 - Filtering, sorting and stats run client-side, which is fine for a personal list but would need pagination/server-side filtering at larger sizes.
 - Follow-up reminders only work while the dashboard is open. There's no background scheduler or email reminder yet.
 - Old applications saved by the first localStorage-only version under `job-application-tracker` aren't migrated automatically. That would need a one-time import helper.
-- Activity tracking only covers status and notes changes. Salary is free text, IDs are auto-incrementing, and notifications/reminders are browser-only.
-- Password reset, email verification, auth CAPTCHA/account lockout, CI/CD, E2E tests and production deployment config aren't set up yet.
+- Activity tracking logs application creation, status changes, and notes changes. Salary is free text, IDs are auto-incrementing, and notifications/reminders are browser-only.
+- Password reset, email verification, auth CAPTCHA/account lockout, GitHub Actions CI checks and E2E tests aren't set up yet.
 - Create React App is deprecated. The app still runs on `react-scripts 5`; if I rebuild it I'd move to Vite + TypeScript.
 
 ## Next steps
@@ -286,7 +337,7 @@ npm run build
 - Add a one-time import for legacy `localStorage` applications after login.
 - Add password reset, email verification, and stronger abuse protection (CAPTCHA/account lockout).
 - Define typed API contracts (OpenAPI or shared types) and add Playwright E2E tests.
-- Deploy the frontend on Vercel with SPA rewrites, and the API + managed PostgreSQL on Render/Railway/Fly/VPS. Add GitHub Actions for Pint, backend tests, frontend tests and build.
+- Add GitHub Actions for Pint, backend tests, frontend tests and build, then configure Render to deploy only after CI checks pass.
 - Add pagination/server-side filtering and trend charts as the data grows.
 - Move reminders to queued background jobs with email notifications.
 
