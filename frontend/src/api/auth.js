@@ -22,7 +22,11 @@ export async function login({ email, password }) {
 
 export async function logout() {
   try {
-    await apiRequest("/logout", { method: "POST" });
+    await apiRequest("/logout", {
+      method: "POST",
+      waitForWake: false,
+      timeoutMs: 5000,
+    });
   } finally {
     clearToken();
   }

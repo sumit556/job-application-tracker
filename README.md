@@ -10,7 +10,7 @@ The repo has two parts: `frontend/` (React 19) and `backend/` (Laravel 13 + Post
 - **API:** [job-application-tracker-api-9re6.onrender.com/api](https://job-application-tracker-api-9re6.onrender.com/api)
 - **API health:** [job-application-tracker-api-9re6.onrender.com/up](https://job-application-tracker-api-9re6.onrender.com/up)
 
-The backend runs on Render's free tier, so the first request after a period of inactivity can take 30–60 seconds while the service wakes up.
+The backend runs on Render's free tier, so it may sleep after inactivity. While it wakes, the frontend shows a “Server is waking up...” banner for up to 60 seconds and retries automatically; if it times out, wait a moment and try again.
 
 | Login | Dashboard | Add application |
 | :---: | :---: | :---: |
@@ -32,6 +32,7 @@ The backend runs on Render's free tier, so the first request after a period of i
 - Light/dark theme saved in `localStorage`.
 - Posting links only open for `http`/`https` URLs.
 - Protected routes for `/`, `/add` and `/edit/:id`; after logging in you go back to the page you originally asked for.
+- Automatic backend wake handling: before API requests, the frontend waits for the API to become ready, showing a “Server is waking up...” banner for up to 60 seconds.
 
 Not in the app right now: CSV import/export, server-side bulk import/export endpoints, password reset, email verification, account settings, trend charts, attachments and shared workspaces.
 
@@ -55,7 +56,7 @@ Browser (React SPA, http://localhost:3000)
        /edit/:id  EditJob     -> JobForm -> GET /api/jobs/{id}, PUT /api/jobs/{id}
        /login     Login       -> POST /api/login
        /register  Register    -> POST /api/register
-  -> src/api/client.js (base URL, Bearer token, JSON parsing, error handling)
+  -> src/api/client.js (base URL, Bearer token, JSON parsing, error handling, readiness probe + wake retry)
   -> src/api/auth.js, src/api/jobs.js
 
 HTTP/JSON with Authorization: Bearer <token>
@@ -67,6 +68,8 @@ HTTP/JSON with Authorization: Bearer <token>
   -> PostgreSQL database (job_tracker locally; Neon in production)
        users, job_applications, job_activities, personal_access_tokens, ...
 ```
+
+`client.js` checks readiness with an unauthenticated `GET /api/me` request; a `401` JSON response means the API is awake. While the API is unavailable it polls every 2 seconds for up to 60 seconds and shows the waking banner. Readiness is cached for 5 minutes. Mutations wait for readiness before being sent; failed `GET` requests are retried once.
 
 ### Auth flow
 
@@ -159,7 +162,7 @@ frontend/
     api/          client.js, auth.js, jobs.js
     components/   Header, JobForm, JobList, JobToolbar, StatsOverview,
                   FollowUpReminders, DataControls, ConfirmDialog, Toast,
-                  ProtectedRoute, StatusBadge
+                  ProtectedRoute, StatusBadge, ApiStatusBanner
     context/      AuthContext.js
     pages/        Dashboard, AddJob, EditJob, Login, Register
     utils/        dates.js, storage.js, theme.js
@@ -251,6 +254,8 @@ REACT_APP_API_URL=http://localhost:8000/api
 
 Open `http://localhost:3000`. `npm run dev` also works as an alias for `npm start`, and `npm run build` creates the production build in `frontend/build/`.
 
+Make sure the Laravel API is running on `http://localhost:8000` before using the frontend. If it is stopped, the frontend shows the waking banner while it probes `/api/me` and times out after 60 seconds; start `php artisan serve`, then retry or reload.
+
 Both `.env` files are gitignored. See [Deployment](#deployment) for the hosted setup.
 
 ## Deployment
@@ -280,6 +285,8 @@ Set these environment variables in the Render dashboard; never commit real `.env
 | Backend | `QUEUE_CONNECTION` | `sync` |
 
 The backend container runs pending migrations before serving on Render's `PORT`. CORS allows only the configured `FRONTEND_URL`, and API auth uses Bearer tokens rather than cookies. Because Create React App embeds `REACT_APP_*` variables at build time, redeploy the static site after changing `REACT_APP_API_URL`.
+
+Render free web services sleep after 15 minutes without inbound traffic and take about a minute to wake. The frontend handles this with the readiness probe and waking banner described above; mutations are sent only after the API is ready, while failed `GET` requests are retried. Logout does not wait for the backend to wake. Upgrading the backend to an always-on paid instance removes this delay.
 
 ### Where data is stored
 
@@ -311,7 +318,7 @@ npm test -- --watchAll=false
 npm run build
 ```
 
-`src/App.test.js` has 14 Jest/React Testing Library tests. They render the app inside `AuthProvider` and mock `api/auth` and `api/jobs`. Coverage includes login/register/logout and expired sessions, protected-route redirects (including returning to the original page after login), list/search, create/edit/delete with Undo, JSON import (valid and invalid), and the load-error retry state. The production build compiles with no ESLint warnings.
+`src/App.test.js` has 14 Jest/React Testing Library tests. They render the app inside `AuthProvider` and mock `api/auth` and `api/jobs`. Coverage includes login/register/logout and expired sessions, protected-route redirects (including returning to the original page after login), list/search, create/edit/delete with Undo, JSON import (valid and invalid), and the load-error retry state. The production build compiles with no ESLint warnings. Wake/retry behavior in `src/api/client.js` is not yet covered by automated tests; it can be checked by stopping and starting the backend locally.
 
 ## Security and trade-offs
 
